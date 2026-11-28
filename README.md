@@ -11,8 +11,13 @@ and line, never the secret value, and never edits the scanned folders.
 Building needs [machin](https://github.com/javimosch/machin) and a C compiler (tested on Linux x86_64
 with machin 0.147.0).
 
+**Agents:** follow the onboarding in <https://javimosch.github.io/skleaks/llms.txt>.
+`skleaks skill install` alone is not enough: the skill needs the `skleaks` command on your `PATH`.
+
 ```sh
-./build.sh && install -m 755 skleaks ~/.local/bin/
+./build.sh
+mkdir -p ~/.local/bin && install -m 755 skleaks ~/.local/bin/   # required
+command -v skleaks        # must print a path; if not, add ~/.local/bin to PATH
 skleaks skill install     # installs the `find-skills-leaks` skill for agents
 skleaks scan --format md
 skleaks guide             # full manual; `skleaks help-json` lists commands

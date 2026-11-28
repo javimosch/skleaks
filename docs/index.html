@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>skleaks: find secrets in agent skill folders</title>
 <meta name="description" content="Offline scanner for secrets in agent skill folders. Reports rule, file and line, never the value. Experimental.">
-<link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="alternate" type="text/plain" href="llms.txt" title="Agent onboarding"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website"><meta property="og:title" content="skleaks"><meta property="og:description" content="Find secrets in your agent skill folders, without printing them. Experimental, unaudited.">
 <meta property="og:url" content="https://javimosch.github.io/skleaks/"><meta property="og:image" content="https://javimosch.github.io/skleaks/og.png"><meta name="twitter:card" content="summary_large_image">
 <style>
@@ -37,9 +37,11 @@ $ echo $?
 <div class="card"><h3>Honest about coverage</h3><p>Unreadable input or broken links mark the scan incomplete (exit 93). Skipped files are counted.</p></div>
 <div class="card"><h3>One folder, one scan</h3><p>Folders and files that resolve to the same place are scanned once.</p></div>
 <div class="card"><h3>Agents learn it</h3><p><code>skleaks skill install</code> adds the <code>find-skills-leaks</code> skill. <code>guide</code> and <code>help-json</code> describe the CLI.</p></div></div>
-<h2 id="install">Install</h2><p>Build from source. You need <a href="https://github.com/javimosch/machin">machin</a> and a C compiler (tested on Linux x86_64 with machin 0.147.0).</p>
+<h2 id="install">Install</h2><p><strong>The skill is not enough on its own:</strong> it needs the <code>skleaks</code> command on your <code>PATH</code>. Agents can follow <a href="llms.txt">llms.txt</a>.</p><p>Build from source. You need <a href="https://github.com/javimosch/machin">machin</a> and a C compiler (tested on Linux x86_64 with machin 0.147.0).</p>
 <pre>git clone https://github.com/javimosch/skleaks && cd skleaks
-./build.sh && install -m 755 skleaks ~/.local/bin/
+./build.sh
+mkdir -p ~/.local/bin && install -m 755 skleaks ~/.local/bin/
+command -v skleaks   # must print a path
 skleaks skill install
 skleaks scan --format md</pre>
 <p>Default folders: <code>~/.agents/skills</code>, <code>~/.claude/skills</code>, <code>~/.codex/skills</code>, <code>~/.config/devin/skills</code>, <code>~/.config/opencode/skills</code>, <code>~/.codeium/windsurf/skills</code>, <code>~/.pi/agent/skills</code>.</p>

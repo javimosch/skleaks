@@ -253,7 +253,14 @@ func skill_cmd(sub, a) {
         }
         out = append(out, Target{path: file, state: state})
     }
-    println("{\"ok\":true,\"targets\":" + json(out) + "}")
+    // the installed skill is useless unless the command it names can be found
+    on_path := system("command -v skleaks >/dev/null 2>&1") == 0
+    hint := ""
+    if !on_path {
+        hint = "The skill needs skleaks on PATH. From the source directory: mkdir -p ~/.local/bin && install -m 755 skleaks ~/.local/bin/ then check: command -v skleaks"
+        eprintln("warning: " + hint)
+    }
+    println("{\"ok\":true,\"targets\":" + json(out) + ",\"on_path\":" + str(on_path) + ",\"hint\":" + json(hint) + "}")
 }
 
 func main() {

@@ -37,6 +37,11 @@ rm -f "$T/.agents/skills/demo/locked"
 mkfifo "$T/.agents/skills/demo/pipe"; run scan; check "fifo does not hang" "$code" 92
 run scan --nope; check "bad flag" "$code" 80
 
+PATH_WAS=$PATH; PATH=/usr/bin:/bin
+run skill status; check "warns when not on PATH" "$(jq .on_path "$T/out")/$(grep -c 'needs skleaks on PATH' "$T/err")" false/1
+mkdir -p "$T/bin"; cp "$bin" "$T/bin/"; PATH="$T/bin:$PATH"
+run skill status; check "no warning when on PATH" "$(jq .on_path "$T/out")" true
+PATH=$PATH_WAS
 run skill install --dry-run; check "dry run writes nothing" "$(ls "$T/.agents/skills")" demo
 run skill install; check "install once for aliased roots" "$(jq -c '[.targets[].state]' "$T/out")" '["written"]'
 run skill install; check "idempotent" "$(jq -c '[.targets[].state]' "$T/out")" '["unchanged"]'
