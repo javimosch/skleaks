@@ -26,5 +26,14 @@ func main() {
     assert_eq_int(len(scan_line(all_rules(), []string{begin, "MIIE" + body + body}, 0).hits), 1, "key block")
     assert_eq_int(len(scan_line(all_rules(), []string{begin, "..."}, 0).hits), 0, "header alone")
     assert(!contains(mask_path(all_rules(), "/x/ghp_" + body), body), "path masked")
+    fl := "--access" + "Token "
+    assert_eq_str(found("tool set " + fl + body), "cli-secret-flag=" + body, "cli flag")
+    assert_eq_str(found("tool set --api" + "Key \"" + body + "\""), "cli-secret-flag=" + body, "quoted cli flag")
+    assert_eq_str(found("tool set " + fl + "\"$TOKEN\""), "", "flag with variable")
+    assert_eq_str(found("tool --pass" + "word --force"), "", "flag followed by flag")
+    assert_eq_str(found("curl -s -u admin:" + pw + " http://h"), "basic-auth-flag=" + pw, "curl user")
+    assert_eq_str(found("- Client Sec" + "ret: `" + body + "`"), "labelled-code-value=" + body, "backticked")
+    assert_eq_str(found("| API Key | `" + body + "` |"), "labelled-code-value=" + body, "table cell")
+    assert_eq_str(found("the tok" + "en is in `config.json`"), "", "prose")
     test_summary()
 }

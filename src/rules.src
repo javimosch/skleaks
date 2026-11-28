@@ -57,6 +57,9 @@ func all_rules() (rs) {
     rs = append(rs, mk_rule("sshpass-password", "medium", "Password passed to sshpass", "sshpass", "sshpass +-p *['\"]?([^ '\"`]+)", 1, ""))
     rs = append(rs, mk_rule("auth-header", "medium", "Literal Authorization header value", "authorization", "authorization['\"]? *[:=] *['\"]?(bearer|basic|token) +([a-z0-9._~+/=-]{12,})", 2, ""))
     rs[len(rs)-1] = folded(rs[len(rs)-1])
+    rs = append(rs, folded(mk_rule("cli-secret-flag", "medium", "Password, token or key passed as a command-line flag", "--", "--[a-z-]*(password|passwd|token|secret|api-?key|webhook-?url)[a-z-]* +['\"]?([^ '\"`;|-][^ '\"`;|]{5,})", 2, "")))
+    rs = append(rs, folded(mk_rule("basic-auth-flag", "medium", "user:password given to curl -u", "curl ", "curl .* (-u|--user) +['\"]?[a-z0-9._@-]+:([^ '\"`]{4,})", 2, "")))
+    rs = append(rs, folded(mk_rule("labelled-code-value", "medium", "Value in backticks right after a credential label", "`", "(password|passwd|secret|token|api[ _-]?key|client[ _-]?(key|secret))[a-z ]{0,16}[*]{0,2}[)]?[ ]?[:=|]?[*]{0,2}[ ]*[|]?[ ]*`([^` ]{8,})", 3, "")))
     rs = append(rs, folded(mk_rule("secret-assignment", "medium", "Password, token or API key assigned a literal value", "", "(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)[a-z0-9_]*['\"]? *[:=] *['\"]?([^ '\"`,;]{6,})", 2, "")))
     rs = append(rs, mk_rule("email", "low", "Email address", "@", "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}", 0, ""))
     rs = append(rs, mk_rule("private-ip", "low", "Private network IP address", ".", "(10\\.[0-9]{1,3}|192\\.168|172\\.(1[6-9]|2[0-9]|3[01])|100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\\.[0-9]{1,3}\\.[0-9]{1,3}", 0, ""))
@@ -161,6 +164,7 @@ func scan_line(rs, lines, i) (out) {
                 continue
             }
             if r.severity == "medium" && is_reference(secret) { continue }
+            if (r.id == "cli-secret-flag" || r.id == "labelled-code-value") && !regex_match(secret, "[0-9!@#%^&*+=]") { continue }
             if r.severity == "low" && ignored_low(r.id, secret) { continue }
             if overlaps(out.hits, secret) { continue }
             out.hits = append(out.hits, Hit{rule: r.id, severity: r.severity, secret: secret, prefix: r.prefix, line: i + 1})

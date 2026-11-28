@@ -22,7 +22,7 @@ footer{color:var(--mute);padding-top:48px;padding-bottom:40px;font-size:15px}
 <main><section class="hero"><img src="icon.svg" alt=""><h1>Find secrets in your agent skill folders, without printing them.</h1>
 <p>An offline scanner for the skills your coding agents read. It reports the rule, file and line. It never prints the secret value or edits the scanned folders.</p>
 <p><a class="btn p" href="#install">Install</a><a class="btn" href="https://github.com/javimosch/skleaks">Source</a></p>
-<p class="warn"><strong>v0.1.0, experimental and unaudited.</strong> Findings are pattern matches, not confirmed leaks. No findings does not prove there are no secrets.</p></section>
+<p class="warn"><strong>v0.2.0, experimental and unaudited.</strong> Findings are pattern matches, not confirmed leaks. No findings does not prove there are no secrets.</p></section>
 <h2>What a report looks like</h2><p>Real output on a made-up skill containing two fake secrets, shortened:</p>
 <pre>$ skleaks scan --format md
 
@@ -37,18 +37,28 @@ $ echo $?
 <div class="card"><h3>Honest about coverage</h3><p>Unreadable input or broken links mark the scan incomplete (exit 93). Skipped files are counted.</p></div>
 <div class="card"><h3>One folder, one scan</h3><p>Folders and files that resolve to the same place are scanned once.</p></div>
 <div class="card"><h3>Agents learn it</h3><p><code>skleaks skill install</code> adds the <code>find-skills-leaks</code> skill. <code>guide</code> and <code>help-json</code> describe the CLI.</p></div></div>
-<h2 id="install">Install</h2><p><strong>The skill is not enough on its own:</strong> it needs the <code>skleaks</code> command on your <code>PATH</code>. Agents can follow <a href="llms.txt">llms.txt</a>.</p><p>Build from source. You need <a href="https://github.com/javimosch/machin">machin</a> and a C compiler (tested on Linux x86_64 with machin 0.147.0).</p>
-<pre>git clone https://github.com/javimosch/skleaks && cd skleaks
-./build.sh
-mkdir -p ~/.local/bin && install -m 755 skleaks ~/.local/bin/
-command -v skleaks   # must print a path
+<h2 id="install">Install</h2><p><strong>The skill is not enough on its own:</strong> it needs the <code>skleaks</code> command on your <code>PATH</code>. Agents can follow <a href="llms.txt">llms.txt</a>.</p><p>Linux x86_64: a static binary from the <a href="https://github.com/javimosch/skleaks/releases/latest">latest release</a>, checked against its SHA-256 file.</p>
+<pre>(
+  set -e
+  cd "$(mktemp -d)"
+  url=https://github.com/javimosch/skleaks/releases/latest/download
+  curl -fsSLO "$url/skleaks-linux-x86_64"
+  curl -fsSLO "$url/skleaks-linux-x86_64.sha256"
+  sha256sum -c skleaks-linux-x86_64.sha256
+  mkdir -p ~/.local/bin
+  install -m 755 skleaks-linux-x86_64 ~/.local/bin/skleaks
+)
+command -v skleaks   # must print a path; if not, add ~/.local/bin to PATH
 skleaks skill install
 skleaks scan --format md</pre>
+<p>Or build from source with <a href="https://github.com/javimosch/machin">machin</a> and a C compiler (tested with machin 0.147.0):</p>
+<pre>git clone https://github.com/javimosch/skleaks &amp;&amp; cd skleaks &amp;&amp; ./build.sh
+mkdir -p ~/.local/bin &amp;&amp; install -m 755 skleaks ~/.local/bin/</pre>
 <p>Default folders: <code>~/.agents/skills</code>, <code>~/.claude/skills</code>, <code>~/.codex/skills</code>, <code>~/.config/devin/skills</code>, <code>~/.config/opencode/skills</code>, <code>~/.codeium/windsurf/skills</code>, <code>~/.pi/agent/skills</code>.</p>
 <h2 id="limits">Limits</h2><ul>
 <li>Matches are not checked against any provider, and some are false positives. There is no allowlist yet.</li>
 <li>Only text files up to 2 MiB by default. <code>.git</code>, <code>node_modules</code>, <code>target</code>, virtualenvs and <code>__pycache__</code> are skipped.</li>
-<li>Encoded or split secrets are missed.</li>
+<li>Encoded or split secrets are missed, and so are many without a recognised label or format, such as some private keys, passwords in tables and bare random strings.</li>
 <li>Low severity (emails, private IPs and similar) is hidden unless you pass <code>--include-low</code>.</li>
 <li>The first scan creates <code>~/.config/skleaks/key</code>, used for finding IDs.</li>
 <li>If a real secret was shared or committed, rotate it. Deleting the line is not enough.</li></ul></main>

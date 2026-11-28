@@ -43,7 +43,7 @@ type Args struct {
     force     bool
 }
 
-func version() (v) { v = "0.1.0" }
+func version() (v) { v = "0.2.0" }
 
 func fail(code, kind, message, suggestion) {
     s := "{\"ok\":false,\"error\":{\"code\":" + str(code) + ",\"type\":" + json(kind) + ",\"message\":" + json(message) + ",\"recoverable\":false,\"suggestions\":[" + json(suggestion) + "]}}"
@@ -257,7 +257,7 @@ func skill_cmd(sub, a) {
     on_path := system("command -v skleaks >/dev/null 2>&1") == 0
     hint := ""
     if !on_path {
-        hint = "The skill needs skleaks on PATH. From the source directory: mkdir -p ~/.local/bin && install -m 755 skleaks ~/.local/bin/ then check: command -v skleaks"
+        hint = "The skill needs skleaks on PATH. Install it into ~/.local/bin and check with command -v skleaks. Steps: https://javimosch.github.io/skleaks/llms.txt"
         eprintln("warning: " + hint)
     }
     println("{\"ok\":true,\"targets\":" + json(out) + ",\"on_path\":" + str(on_path) + ",\"hint\":" + json(hint) + "}")
