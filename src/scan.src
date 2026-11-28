@@ -1,0 +1,134 @@
+type Finding struct {
+    id       string
+    rule     string
+    severity string
+    skill    string
+    file     string
+    line     int
+    length   int
+    prefix   string
+}
+
+type Coverage struct {
+    files_scanned          int
+    bytes_scanned          int
+    skipped_dirs           int
+    skipped_binary         int
+    skipped_too_large      int
+    skipped_special        int
+    duplicate_paths        int
+    placeholders_ignored   int
+    too_large_files        []string
+    problems               []string
+}
+
+type State struct {
+    cov      Coverage
+    findings []Finding
+}
+
+type Opts struct {
+    home      string
+    max_bytes int
+    key       string
+}
+
+func tilde(p, home) (o) {
+    o = p
+    if has_prefix(p, home + "/") { o = "~" + substr(p, len(home), len(p)) }
+}
+
+// Keyed hash: IDs are stable across runs but cannot be used to guess a weak secret.
+func finding_id(key, rule, path, secret) (id) {
+    id = substr(hmac_sha256(key, rule + "\n" + path + "\n" + secret), 0, 16)
+}
+
+func scan_file(st, rs, o, shown, skill, real) (out) {
+    out = st
+    size := file_size(real)
+    if !readable(real, 4) || size < 0 {
+        out.cov.problems = append(out.cov.problems, "unreadable file: " + mask_path(rs, tilde(shown, o.home)))
+        return out
+    }
+    safe := mask_path(rs, tilde(shown, o.home))
+    parts := split(real, "/")
+    if sensitive_name(parts[len(parts)-1]) {
+        out.findings = append(out.findings, Finding{id: finding_id(o.key, "sensitive-file", real, ""), rule: "sensitive-file", severity: "low", skill: skill, file: safe, line: 0, length: 0, prefix: ""})
+    }
+    if size > o.max_bytes {
+        out.cov.skipped_too_large = out.cov.skipped_too_large + 1
+        out.cov.too_large_files = append(out.cov.too_large_files, safe)
+        return out
+    }
+    raw := read_file_bytes(real)
+    if len(raw) != size {
+        out.cov.problems = append(out.cov.problems, "short read: " + safe)
+        return out
+    }
+    if size > 0 && bytes_index(raw, from_hex("00"), 0) >= 0 {
+        out.cov.skipped_binary = out.cov.skipped_binary + 1
+        return out
+    }
+    out.cov.files_scanned = out.cov.files_scanned + 1
+    out.cov.bytes_scanned = out.cov.bytes_scanned + size
+    lines := split(bytes_str(raw), "\n")
+    for i, text := range lines {
+        res := scan_line(rs, lines, i)
+        out.cov.placeholders_ignored = out.cov.placeholders_ignored + res.placeholders
+        for _, h := range res.hits {
+            out.findings = append(out.findings, Finding{id: finding_id(o.key, h.rule, real, h.secret), rule: h.rule, severity: h.severity, skill: skill, file: safe, line: h.line, length: len(h.secret), prefix: h.prefix})
+        }
+    }
+}
+
+func walk_roots(roots, rs, o) (st) {
+    st = State{cov: Coverage{files_scanned: 0, bytes_scanned: 0, skipped_dirs: 0, skipped_binary: 0, skipped_too_large: 0, skipped_special: 0, duplicate_paths: 0, placeholders_ignored: 0, too_large_files: []string{}, problems: []string{}}, findings: []Finding{}}
+    seen := make(map[string]string)
+    for _, root := range roots {
+        if root.status != "scan" { continue }
+        dirs := []string{root.path}
+        skills := []string{""}
+        n := 0
+        for n < len(dirs) {
+            shown := dirs[n]
+            skill := skills[n]
+            n = n + 1
+            real := real_path(shown)
+            if real == "" {
+                st.cov.problems = append(st.cov.problems, "broken link: " + mask_path(rs, tilde(shown, o.home)))
+                continue
+            }
+            if has(seen, real) {
+                st.cov.duplicate_paths = st.cov.duplicate_paths + 1
+                continue
+            }
+            seen[real] = "1"
+            kind, size, mtime := stat(real)
+            if kind == 2 {
+                if too_broad(real, o.home) {
+                    st.cov.problems = append(st.cov.problems, "refused link to a too-broad directory: " + mask_path(rs, tilde(shown, o.home)))
+                    continue
+                }
+                if !readable(real, 5) {
+                    st.cov.problems = append(st.cov.problems, "unreadable directory: " + mask_path(rs, tilde(shown, o.home)))
+                    continue
+                }
+                for _, name := range sort(list_dir(real)) {
+                    child := shown + "/" + name
+                    if skipped_dir(name) && is_dir(child) {
+                        st.cov.skipped_dirs = st.cov.skipped_dirs + 1
+                        continue
+                    }
+                    owner := skill
+                    if owner == "" { owner = mask_path(rs, name) }
+                    dirs = append(dirs, child)
+                    skills = append(skills, owner)
+                }
+            } else if kind == 1 {
+                st = scan_file(st, rs, o, shown, skill, real)
+            } else {
+                st.cov.skipped_special = st.cov.skipped_special + 1
+            }
+        }
+    }
+}

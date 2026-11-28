@@ -1,0 +1,30 @@
+func found(text) (s) {
+    res := scan_line(all_rules(), []string{text}, 0)
+    names := []string{}
+    for _, h := range res.hits { names = append(names, h.rule + "=" + h.secret) }
+    s = join(names, ",")
+}
+
+func main() {
+    body := "Zq7" + "mK2vT9xLpR4wB8nD3fH6jS1cY5gA0eU"
+    pw := "Hunter" + "2Go"
+    assert(self_test(all_rules()), "self test")
+    assert_eq_str(found("a ghp_" + body), "github-token=ghp_" + body, "github")
+    assert_eq_str(found("TOKEN=ghp_" + body), "github-token=ghp_" + body, "one finding per value")
+    assert_eq_str(found("PASS" + "WORD=" + pw), "secret-assignment=" + pw, "assignment keeps case")
+    assert_eq_str(found("pass" + "word: hunter2"), "secret-assignment=hunter2", "weak password kept")
+    assert_eq_str(found("pass" + "word: $DB_PASSWORD"), "", "env reference")
+    assert_eq_str(found("api_" + "key = os.environ[\"X_KEY\"]"), "", "code reference")
+    assert_eq_str(found("tok" + "en: <your-token>"), "", "placeholder")
+    assert_eq_str(found("redis" + "://u:" + pw + "@host:6379"), "url-password=" + pw, "url password")
+    assert_eq_str(found("Author" + "ization: Bearer " + body), "auth-header=" + body, "auth header")
+    assert_eq_str(found("task-" + "abcdefghij1234567890abcd"), "", "sk- inside a word")
+    assert_eq_str(found("id AKIA" + "IOSFODNN7EXAMPLE"), "", "documented example key")
+    two := found("ghp_" + body + " and ghp_" + replace(body, "Z", "Y"))
+    assert_eq_int(len(split(two, ",")), 2, "two matches on a line")
+    begin := "-----BEGIN RSA PRIV" + "ATE KEY-----"
+    assert_eq_int(len(scan_line(all_rules(), []string{begin, "MIIE" + body + body}, 0).hits), 1, "key block")
+    assert_eq_int(len(scan_line(all_rules(), []string{begin, "..."}, 0).hits), 0, "header alone")
+    assert(!contains(mask_path(all_rules(), "/x/ghp_" + body), body), "path masked")
+    test_summary()
+}

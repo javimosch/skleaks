@@ -1,0 +1,301 @@
+type ErrBody struct {
+    code        int
+    type_name   string
+    message     string
+    recoverable bool
+    suggestions []string
+}
+
+type Count struct {
+    name  string
+    count int
+}
+
+type Summary struct {
+    high           int
+    medium         int
+    low            int
+    reported       int
+    hidden_below_min int
+    by_rule        []Count
+    by_skill       []Count
+}
+
+type Report struct {
+    ok       bool
+    tool     string
+    version  string
+    complete bool
+    roots    []Root
+    summary  Summary
+    coverage Coverage
+    findings []Finding
+}
+
+type Args struct {
+    paths     []string
+    format    string
+    min       string
+    fail_on   string
+    out       string
+    max_bytes int
+    dry_run   bool
+    force     bool
+}
+
+func version() (v) { v = "0.1.0" }
+
+func fail(code, kind, message, suggestion) {
+    s := "{\"ok\":false,\"error\":{\"code\":" + str(code) + ",\"type\":" + json(kind) + ",\"message\":" + json(message) + ",\"recoverable\":false,\"suggestions\":[" + json(suggestion) + "]}}"
+    println(s)
+    exit(code)
+}
+
+func valid_severity(s) (b) { b = s == "low" || s == "medium" || s == "high" }
+
+func parse_args(av, from) (a) {
+    a = Args{paths: []string{}, format: "json", min: "medium", fail_on: "medium", out: "", max_bytes: 2097152, dry_run: false, force: false}
+    i := from
+    for i < len(av) {
+        f := av[i]
+        if f == "--include-low" { a.min = "low"  i = i + 1  continue }
+        if f == "--dry-run" { a.dry_run = true  i = i + 1  continue }
+        if f == "--force" { a.force = true  i = i + 1  continue }
+        if f == "--json" || f == "--no-interactive" { i = i + 1  continue }
+        if f != "--path" && f != "--format" && f != "--min-severity" && f != "--fail-on" && f != "--out" && f != "--max-bytes" {
+            fail(80, "invalid_argument", "unknown argument", "skleaks help-json")
+        }
+        if i + 1 >= len(av) { fail(80, "invalid_argument", f + " needs a value", "skleaks help-json") }
+        v := av[i+1]
+        i = i + 2
+        if f == "--path" { a.paths = append(a.paths, v) }
+        if f == "--format" {
+            if v != "json" && v != "md" { fail(80, "invalid_argument", "--format is json or md", "--format json") }
+            a.format = v
+        }
+        if f == "--min-severity" || f == "--fail-on" {
+            if !valid_severity(v) && !(f == "--fail-on" && v == "never") { fail(80, "invalid_argument", "severity is low, medium or high", "--min-severity medium") }
+            if f == "--fail-on" { a.fail_on = v } else { a.min = v }
+        }
+        if f == "--out" { a.out = v }
+        if f == "--max-bytes" {
+            if parse_int(v) <= 0 { fail(80, "invalid_argument", "--max-bytes must be a positive integer", "--max-bytes 2097152") }
+            a.max_bytes = parse_int(v)
+        }
+    }
+}
+
+func quoted(s) (o) { o = "'" + replace(s, "'", "'\\''") + "'" }
+
+func ensure_dir(d) {
+    if !is_dir(d) {
+        system("mkdir -p -- " + quoted(d))
+        if !is_dir(d) { fail(93, "write_failed", "cannot create a directory", "check permissions") }
+    }
+}
+
+func write_private(path, text) {
+    if write_file(path, "") < 0 || chmod(path, 384) != 0 || write_file(path, text) < 0 {
+        fail(93, "write_failed", "cannot write the output file privately", "choose another --out path")
+    }
+}
+
+func load_key(home) (k) {
+    dir := home + "/.config/skleaks"
+    path := dir + "/key"
+    k = trim(read_file(path))
+    if len(k) < 32 {
+        ensure_dir(dir)
+        k = to_hex(rand_bytes(32))
+        write_private(path, k + "\n")
+    }
+}
+
+func add_count(order, m, name) (o) {
+    o = order
+    if !has(m, name) { o = append(o, name) }
+    m[name] = m[name] + 1
+}
+
+func to_counts(order, m) (out) {
+    out = []Count{}
+    for _, n := range order { out = append(out, Count{name: n, count: m[n]}) }
+    out = sort_by(out, func(a, b) { return a.count > b.count })
+}
+
+func run_scan(a) (rep, code) {
+    home := real_path(env("HOME"))
+    if home == "" { fail(90, "no_home", "HOME is not set", "set HOME") }
+    rs := all_rules()
+    if !self_test(rs) { fail(110, "self_test_failed", "the detector did not find its own samples, so no result can be trusted", "rebuild skleaks") }
+    paths := a.paths
+    if len(paths) == 0 { paths = default_roots(home) }
+    roots := resolve_roots(paths)
+    o := Opts{home: home, max_bytes: a.max_bytes, key: load_key(home)}
+    st := walk_roots(roots, rs, o)
+    // a folder the caller named must exist
+    if len(a.paths) > 0 {
+        for _, r := range roots {
+            if r.status == "missing" || r.status == "not_a_directory" { st.cov.problems = append(st.cov.problems, "requested path is not a folder: " + mask_path(rs, r.path)) }
+        }
+    }
+    if st.cov.files_scanned == 0 { st.cov.problems = append(st.cov.problems, "no files were scanned") }
+    sum := Summary{high: 0, medium: 0, low: 0, reported: 0, hidden_below_min: 0, by_rule: []Count{}, by_skill: []Count{}}
+    kept := []Finding{}
+    rule_m := make(map[string]int)
+    skill_m := make(map[string]int)
+    rule_o := []string{}
+    skill_o := []string{}
+    failing := 0
+    for _, f := range st.findings {
+        if f.severity == "high" { sum.high = sum.high + 1 }
+        if f.severity == "medium" { sum.medium = sum.medium + 1 }
+        if f.severity == "low" { sum.low = sum.low + 1 }
+        if a.fail_on != "never" && severity_rank(f.severity) >= severity_rank(a.fail_on) { failing = failing + 1 }
+        if severity_rank(f.severity) < severity_rank(a.min) {
+            sum.hidden_below_min = sum.hidden_below_min + 1
+            continue
+        }
+        kept = append(kept, f)
+        rule_o = add_count(rule_o, rule_m, f.rule)
+        skill_o = add_count(skill_o, skill_m, f.skill)
+    }
+    sum.reported = len(kept)
+    sum.by_rule = to_counts(rule_o, rule_m)
+    sum.by_skill = to_counts(skill_o, skill_m)
+    kept = sort_by(kept, func(x, y) { return severity_rank(x.severity) > severity_rank(y.severity) })
+    complete := len(st.cov.problems) == 0
+    shown_roots := []Root{}
+    for _, r := range roots { shown_roots = append(shown_roots, Root{path: tilde(r.path, home), resolved: tilde(r.resolved, home), status: r.status, alias_of: tilde(r.alias_of, home)}) }
+    rep = Report{ok: true, tool: "skleaks", version: version(), complete: complete, roots: shown_roots, summary: sum, coverage: st.cov, findings: kept}
+    code = 0
+    if failing > 0 { code = 92 }
+    if !complete { code = 93 }
+}
+
+func md_cell(s) (o) { o = replace(replace(s, "|", "\\|"), "\n", " ") }
+
+func markdown(rep) (s) {
+    c := rep.coverage
+    s = "# Skill leak report\n\n"
+    if !rep.complete { s = s + "**INCOMPLETE SCAN: do not treat this as clean.**\n\n" }
+    s = s + "High " + str(rep.summary.high) + ", medium " + str(rep.summary.medium) + ", low " + str(rep.summary.low) + ". Hidden below the minimum severity: " + str(rep.summary.hidden_below_min) + ".\n\n"
+    s = s + "Findings are pattern matches, not confirmed leaks. Secret values are never included.\n\n"
+    s = s + "## Folders\n\n"
+    for _, r := range rep.roots {
+        s = s + "- `" + r.path + "`: " + r.status
+        if r.alias_of != "" { s = s + " of `" + r.alias_of + "`" }
+        s = s + "\n"
+    }
+    s = s + "\n## Findings\n\n"
+    if len(rep.findings) == 0 { s = s + "None at the reported severity.\n" } else {
+        rows := []string{"| Severity | Rule | Location | Length | ID |", "|---|---|---|---|---|"}
+        for _, f := range rep.findings {
+            loc := f.file
+            if f.line > 0 { loc = loc + ":" + str(f.line) }
+            rows = append(rows, "| " + f.severity + " | " + f.rule + " | " + md_cell(loc) + " | " + str(f.length) + " | " + f.id + " |")
+        }
+        s = s + join(rows, "\n") + "\n"
+    }
+    s = s + "\n## Coverage\n\n- Files scanned: " + str(c.files_scanned) + " (" + str(c.bytes_scanned) + " bytes)\n- Skipped: " + str(c.skipped_binary) + " binary, " + str(c.skipped_too_large) + " too large, " + str(c.skipped_dirs) + " dependency or build folders\n- Placeholders ignored: " + str(c.placeholders_ignored) + "\n"
+    for _, p := range c.problems { s = s + "- Problem: " + p + "\n" }
+}
+
+func help_json() (s) {
+    s = "{\"ok\":true,\"tool\":\"skleaks\",\"version\":" + json(version()) + ",\"commands\":[{\"name\":\"scan\",\"usage\":\"skleaks scan [--path DIR]... [--format json|md] [--min-severity low|medium|high] [--include-low] [--fail-on low|medium|high|never] [--max-bytes N] [--out FILE]\"},{\"name\":\"roots\",\"usage\":\"skleaks roots [--path DIR]...\"},{\"name\":\"rules\",\"usage\":\"skleaks rules\"},{\"name\":\"skill install\",\"usage\":\"skleaks skill install [--dry-run] [--force]\"},{\"name\":\"skill show\",\"usage\":\"skleaks skill show\"},{\"name\":\"skill status\",\"usage\":\"skleaks skill status\"},{\"name\":\"guide\",\"usage\":\"skleaks guide [--human]\"},{\"name\":\"help-json\",\"usage\":\"skleaks help-json\"},{\"name\":\"version\",\"usage\":\"skleaks version\"}],\"exit_codes\":{\"0\":\"success, nothing at or above --fail-on\",\"80\":\"invalid argument\",\"90\":\"missing precondition\",\"91\":\"refused to overwrite a modified skill\",\"92\":\"findings at or above --fail-on\",\"93\":\"incomplete scan or write failure\",\"110\":\"self-test failed\"}}"
+}
+
+func guide_json() (s) {
+    s = "{\"ok\":true,\"version\":" + json(version()) + ",\"guide\":{\"skleaks\":\"Find leaked secrets in agent skill folders\",\"one_liner\":\"Offline scanner for skill folders. Reports rule, file and line, never the secret value.\",\"model\":{\"roots\":\"known skill folders; two paths to the same folder are scanned once\",\"detection\":\"high: known key formats; medium: literals in context; low: sensitive information, hidden by default\"},\"loop\":[\"skleaks skill install\",\"skleaks scan\",\"check complete and coverage\",\"ask the user, rotate and remove\",\"skleaks scan again\"],\"concepts\":{\"complete\":\"false means something could not be read, so the result is not clean\",\"id\":\"keyed hash of rule, file and value; stable on one machine\"},\"commands\":{\"local\":[\"skleaks scan\",\"skleaks roots\",\"skleaks rules\",\"skleaks skill install|show|status\"]},\"examples\":[{\"goal\":\"Readable report in a private file\",\"do\":[\"skleaks scan --format md --out leaks.md\"]}],\"gotchas\":[\"Exit 92 means findings, 93 means incomplete; the report is still on stdout\",\"Matches are not verified against any provider\",\"No findings does not prove there are no secrets: binary, oversized, dependency and build folders are skipped\",\"Links are followed, except to / or the home directory\",\"The first scan creates ~/.config/skleaks/key\"],\"version\":" + json(version()) + ",\"see_also\":[\"skleaks help-json\"]}}"
+}
+
+func skill_targets(home) (out) {
+    out = []string{home + "/.agents/skills"}
+    claude := real_path(home + "/.claude/skills")
+    if claude != "" && claude != real_path(home + "/.agents/skills") { out = append(out, home + "/.claude/skills") }
+}
+
+type Target struct {
+    path   string
+    state  string
+}
+
+func skill_state(file) (s) {
+    s = "absent"
+    if file_size(file) >= 0 {
+        s = "modified"
+        if read_file(file) == skill_text() { s = "current" }
+    }
+}
+
+func skill_cmd(sub, a) {
+    home := env("HOME")
+    if home == "" { fail(90, "no_home", "HOME is not set", "set HOME") }
+    if sub == "show" { print(skill_text())  return }
+    if sub != "install" && sub != "status" { fail(80, "invalid_argument", "skill needs install, show or status", "skleaks skill install --dry-run") }
+    out := []Target{}
+    // check every target before writing any
+    if sub == "install" && !a.force {
+        for _, root := range skill_targets(home) {
+            if skill_state(root + "/find-skills-leaks/SKILL.md") == "modified" { fail(91, "modified_skill", "an installed SKILL.md differs from the built-in one", "review it, then use --force") }
+        }
+    }
+    for _, root := range skill_targets(home) {
+        dir := root + "/find-skills-leaks"
+        file := dir + "/SKILL.md"
+        state := skill_state(file)
+        if sub == "install" {
+            if state == "current" { state = "unchanged" } else if a.dry_run { state = "would_write" } else {
+                ensure_dir(dir)
+                if write_file(file, skill_text()) < 0 { fail(93, "write_failed", "cannot write SKILL.md", "check permissions") }
+                state = "written"
+            }
+        }
+        out = append(out, Target{path: file, state: state})
+    }
+    println("{\"ok\":true,\"targets\":" + json(out) + "}")
+}
+
+func main() {
+    av := args()
+    if len(av) < 2 { println(help_json())  return }
+    cmd := av[1]
+    if cmd == "help-json" || cmd == "help" || cmd == "--help" || cmd == "-h" { println(help_json())  return }
+    if cmd == "version" || cmd == "--version" { println("{\"ok\":true,\"version\":" + json(version()) + "}")  return }
+    if cmd == "guide" {
+        if len(av) > 2 && av[2] == "--human" { print(skill_text()) } else { println(guide_json()) }
+        return
+    }
+    if cmd == "skill" {
+        sub := ""
+        if len(av) > 2 { sub = av[2] }
+        skill_cmd(sub, parse_args(av, 3))
+        return
+    }
+    a := parse_args(av, 2)
+    if cmd == "rules" {
+        rows := []string{}
+        for _, r := range all_rules() { rows = append(rows, "{\"id\":" + json(r.id) + ",\"severity\":" + json(r.severity) + ",\"description\":" + json(r.desc) + ",\"fix\":" + json(r.fix) + "}") }
+        rows = append(rows, "{\"id\":\"sensitive-file\",\"severity\":\"low\",\"description\":\"File name that usually holds secrets\",\"fix\":\"Keep it outside skill folders.\"}")
+        println("{\"ok\":true,\"rules\":[" + join(rows, ",") + "]}")
+        return
+    }
+    if cmd == "roots" {
+        paths := a.paths
+        if len(paths) == 0 { paths = default_roots(env("HOME")) }
+        println("{\"ok\":true,\"roots\":" + json(resolve_roots(paths)) + "}")
+        return
+    }
+    if cmd != "scan" { fail(80, "unknown_command", "unknown command", "skleaks help-json") }
+    rep, code := run_scan(a)
+    text := ""
+    if a.format == "md" { text = markdown(rep) } else { text = json(rep) + "\n" }
+    if a.out == "" { print(text) } else {
+        write_private(a.out, text)
+        println("{\"ok\":true,\"out\":" + json(a.out) + ",\"complete\":" + str(rep.complete) + ",\"high\":" + str(rep.summary.high) + ",\"medium\":" + str(rep.summary.medium) + ",\"low\":" + str(rep.summary.low) + "}")
+    }
+    if code != 0 {
+        flush()
+        exit(code)
+    }
+}

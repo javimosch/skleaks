@@ -1,0 +1,63 @@
+extern "c" {
+    header "stdlib.h"
+    header "unistd.h"
+    header "sys/stat.h"
+    fn realpath(string, ptr) ptr
+    fn access(string, i32) i32
+    fn chmod(string, i32) i32
+}
+
+// "" when the path does not resolve.
+func real_path(p) (r) {
+    r = ""
+    q := realpath(p, 0)
+    if q != 0 {
+        r = ptr_str(q)
+        free(q)
+    }
+}
+
+func readable(p, mode) (b) {
+    b = access(p, mode) == 0
+}
+
+type Root struct {
+    path     string
+    resolved string
+    status   string
+    alias_of string
+}
+
+func default_roots(home) (r) {
+    r = []string{home + "/.agents/skills", home + "/.claude/skills", home + "/.codex/skills", home + "/.config/devin/skills", home + "/.config/opencode/skills", home + "/.codeium/windsurf/skills", home + "/.pi/agent/skills"}
+}
+
+func resolve_roots(paths) (out) {
+    out = []Root{}
+    seen := make(map[string]string)
+    for _, p := range paths {
+        rp := real_path(p)
+        st := "scan"
+        alias := ""
+        if rp == "" {
+            st = "missing"
+        } else if !is_dir(rp) {
+            st = "not_a_directory"
+        } else if has(seen, rp) {
+            st = "alias"
+            alias = seen[rp]
+        } else {
+            seen[rp] = p
+        }
+        out = append(out, Root{path: p, resolved: rp, status: st, alias_of: alias})
+    }
+}
+
+func skipped_dir(name) (b) {
+    b = name == ".git" || name == "node_modules" || name == "target" || name == "__pycache__" || name == ".venv" || name == "venv"
+}
+
+// A link to / or to the home directory (or above it) would walk far beyond skills.
+func too_broad(dir, home) (b) {
+    b = dir == "/" || dir == home || has_prefix(home, dir + "/")
+}

@@ -1,0 +1,17 @@
+func skill_text() (s) {
+    s = "---\n"
+    s = s + "name: find-skills-leaks\n"
+    s = s + "description: Scan agent skill folders (~/.agents/skills, ~/.claude/skills and others) for leaked secrets, credentials, tokens, passwords and private keys, and report them without printing the values. Use to audit skills for leaks, for example before sharing or backing them up, or after writing a skill that touches credentials. This does not search for or install skills.\n"
+    s = s + "---\n\n"
+    s = s + "# find-skills-leaks\n\n"
+    s = s + "The command is `skleaks`. It is offline and never edits the scanned folders.\n\n"
+    s = s + "If `skleaks` is not on PATH, ask the user before installing it. Source: https://github.com/javimosch/skleaks (needs machin and a C compiler): run `./build.sh`, then copy `skleaks` to `~/.local/bin/`.\n\n"
+    s = s + "## Use\n\n"
+    s = s + "```sh\nskleaks guide                 # full manual\nskleaks scan                  # JSON report, high and medium\nskleaks scan --format md\nskleaks scan --path DIR       # only these folders (repeatable)\nskleaks scan --include-low    # also emails, private IPs, SSH targets, key files\n```\n\n"
+    s = s + "Exit codes: 0 nothing at or above --fail-on; 92 findings; 93 scan incomplete (never treat as clean); 110 self-test failed.\n\n"
+    s = s + "## Rules for agents\n\n"
+    s = s + "- Never open a flagged line just to show or quote the value. Report rule, file and line.\n"
+    s = s + "- Findings are pattern matches, not confirmed leaks. Say so.\n"
+    s = s + "- Ask the user before editing skills or rotating anything. A value that was shared or committed needs rotation, not only deletion.\n"
+    s = s + "- No findings does not prove there are no secrets. Mention skipped files from `coverage`.\n"
+}
